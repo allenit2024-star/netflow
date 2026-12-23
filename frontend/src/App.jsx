@@ -195,34 +195,41 @@ function App() {
   if (loggedOut) {
     return (
       <div className="login-screen">
-        <div className="modal-box" style={{ width: 410 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
-            <div className="brand-logo">AL</div>
-            <div>
-              <div className="brand-title">Allenit流量分析系统</div>
-              <div className="brand-sub">企业级全流量分析与 NDR / NPMD 平台</div>
+        <div className="login-center">
+          <div className="modal-box" style={{ width: 410 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
+              <div className="brand-logo">AL</div>
+              <div>
+                <div className="brand-title">Allenit流量分析系统</div>
+                <div className="brand-sub">企业级全流量分析与 NDR / NPMD 平台</div>
+              </div>
             </div>
-          </div>
-          <form onSubmit={doLogin}>
-            <div className="form-group">
-              <label>登录账号</label>
-              <input className="input" required value={loginForm.username} onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })} placeholder="admin / secops / viewer" />
+            <form onSubmit={doLogin}>
+              <div className="form-group">
+                <label>登录账号</label>
+                <input className="input" required value={loginForm.username} onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })} placeholder="admin / secops / viewer" />
+              </div>
+              <div className="form-group">
+                <label>登录密码</label>
+                <input className="input" type="password" required value={loginForm.password} onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })} placeholder="请输入密码" />
+              </div>
+              <button type="submit" className="btn btn-primary" style={{ width: "100%", justifyContent: "center", padding: "9px 12px" }}>
+                登录系统
+              </button>
+            </form>
+            <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid #1e293b", fontSize: 11, color: "#64748b" }}>
+              请使用管理员分配的账号密码登录
             </div>
-            <div className="form-group">
-              <label>登录密码</label>
-              <input className="input" type="password" required value={loginForm.password} onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })} placeholder="请输入密码" />
-            </div>
-            <button type="submit" className="btn btn-primary" style={{ width: "100%", justifyContent: "center", padding: "9px 12px" }}>
-              登录系统
-            </button>
-          </form>
-          <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid #1e293b", fontSize: 11, color: "#64748b", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
-            <span>请使用管理员分配的账号密码登录</span>
-            <span>
-              版权所有 <a href="https://allenit.top" target="_blank" rel="noreferrer" className="footer-link">Allenit信息小站</a>
-            </span>
           </div>
         </div>
+        <footer className="app-footer">
+          <span>
+            Allenit流量分析系统 · 版权所有{" "}
+            <a href="https://allenit.top" target="_blank" rel="noreferrer" className="footer-link">
+              Allenit信息小站
+            </a>
+          </span>
+        </footer>
         {toast && <div className="toast">{toast}</div>}
       </div>
     );
@@ -396,9 +403,8 @@ function App() {
         </main>
 
         <footer className="app-footer">
-          <span>Allenit流量分析系统</span>
           <span>
-            版权所有{" "}
+            Allenit流量分析系统 · 版权所有{" "}
             <a href="https://allenit.top" target="_blank" rel="noreferrer" className="footer-link">
               Allenit信息小站
             </a>
