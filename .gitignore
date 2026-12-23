@@ -1,0 +1,15 @@
+# SQLite3 runtime databases
+data/*.db
+data/*.db-wal
+data/*.db-shm
+
+# Python caches
+__pycache__/
+*.py[cod]
+*.pyo
+
+# OS & editor files
+.DS_Store
+.vscode/
+.idea/
+*.log
