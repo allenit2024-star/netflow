@@ -1,0 +1,51 @@
+name: Build & Publish Production Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build production tar.gz package
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          PKG_DIR="allenit-netflow-${TAG}"
+          mkdir -p "dist/${PKG_DIR}"
+          cp -r backend frontend install.sh README.md LICENSE VERSION "dist/${PKG_DIR}/"
+          find "dist/${PKG_DIR}" \( -name "__pycache__" -o -name "*.pyc" -o -name ".DS_Store" \) -exec rm -rf {} +
+          chmod +x "dist/${PKG_DIR}/install.sh"
+          tar -czf "dist/${PKG_DIR}.tar.gz" -C dist "${PKG_DIR}"
+          (cd dist && sha256sum "${PKG_DIR}.tar.gz" > SHA256SUMS.txt)
+          ls -lh dist/
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release create "${TAG}" \
+            "dist/allenit-netflow-${TAG}.tar.gz" \
+            "dist/SHA256SUMS.txt" \
+            --title "Allenit流量分析系统 ${TAG}" \
+            --notes "## Allenit流量分析系统 ${TAG} 生产发布包
+
+          - 兼容主流 Linux（Ubuntu / Debian / CentOS / Rocky / 银河麒麟 KylinOS / 统信 UOS / 欧拉 openEuler / 龙蜥 AnolisOS）及 x86_64 / ARM64 / LoongArch 架构
+          - 零第三方依赖（Python 3 标准库 + SQLite3 WAL + React 18）
+          - 支持 NetFlow v5/v9/IPFIX(NBAR2)、sFlow v5 (DPI)、PCAP 深度解析与云厂商流日志接入
+          - 内置一键安装与运维管理脚本 \`install.sh\`（支持在线/离线安装、平滑升级、密码重置、服务状态、日志与卸载）
+
+          ### 快速安装
+          \`\`\`bash
+          tar -xzf allenit-netflow-${TAG}.tar.gz
+          cd allenit-netflow-${TAG}
+          sudo bash install.sh
+          \`\`\`"

@@ -8,6 +8,9 @@ __pycache__/
 *.py[cod]
 *.pyo
 
+# Release artifacts
+dist/
+
 # OS & editor files
 .DS_Store
 .vscode/
