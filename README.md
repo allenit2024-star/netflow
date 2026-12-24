@@ -41,8 +41,8 @@ python3 backend/server.py
   - `NETFLOW_CORS_ORIGIN`：允许的跨域源（默认不开启通配符 CORS）
 
 ---
-请我喝杯咖啡，感谢支持。。
-<img width="1448" height="2170" alt="1E1FD965-6F35-4602-A7B4-7F465F20E923_1_102_o" src="https://github.com/user-attachments/assets/dffcb07d-139f-48b3-9211-df33b3d39558" />
+请我喝杯咖啡，感谢支持。。</br>
+<img width="300" height="300" alt="1E1FD965-6F35-4602-A7B4-7F465F20E923_1_102_o" src="https://github.com/user-attachments/assets/dffcb07d-139f-48b3-9211-df33b3d39558" />
 
 
 版权所有 [Allenit信息小站](https://allenit.top)
