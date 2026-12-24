@@ -46,6 +46,22 @@
 
 ---
 
+## 界面截图展示
+
+### 1. 流量总览（实时吞吐趋势 + 动态基线 + L7 应用分布）
+![流量总览](docs/screenshots/overview.png)
+
+### 2. 协议树与域矩阵（L2–L7 协议层级树 + 包长分布 + 5×5 安全域矩阵）
+![协议树与域矩阵](docs/screenshots/protocol.png)
+
+### 3. TCP 专家诊断与会话还原（三段时延拆解 + 双向时序图 + L7 DPI 解码 + Hex 转储）
+![TCP 专家诊断与会话还原](docs/screenshots/tcp_replay.png)
+
+### 4. 通信拓扑视图（多安全域实时通信矩阵）
+![通信拓扑视图](docs/screenshots/topology.png)
+
+---
+
 ## 二、技术架构
 
 ```mermaid
