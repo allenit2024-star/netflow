@@ -13,11 +13,32 @@ const CHART_PALETTE = [
   "#14b8a6",
 ];
 
+function computeXTicks(len, xScale, minGapPx = 64) {
+  if (len <= 0) return [];
+  if (len === 1) return [0];
+  const lastIdx = len - 1;
+  const startX = xScale(0);
+  const endX = xScale(lastIdx);
+  const maxTicks = Math.min(len, 7, Math.max(2, Math.floor((endX - startX) / minGapPx) + 1));
+  const step = Math.max(1, Math.round(lastIdx / (maxTicks - 1)));
+  const ticks = [0];
+  let prevX = startX;
+  for (let i = step; i < lastIdx; i += step) {
+    const cx = xScale(i);
+    if (cx - prevX >= minGapPx && endX - cx >= minGapPx) {
+      ticks.push(i);
+      prevX = cx;
+    }
+  }
+  ticks.push(lastIdx);
+  return ticks;
+}
+
 function TrafficTrendChart({ data, mode = "bps" }) {
   const [hoverIdx, setHoverIdx] = useState(null);
   const width = 760;
   const height = 230;
-  const pad = { top: 18, right: 16, bottom: 28, left: 68 };
+  const pad = { top: 18, right: 24, bottom: 28, left: 68 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
 
@@ -66,7 +87,7 @@ function TrafficTrendChart({ data, mode = "bps" }) {
     y: yScale(maxVal * t),
   }));
 
-  const xTickStep = Math.max(1, Math.floor(data.length / 6));
+  const xTickIndices = computeXTicks(data.length, xScale, 64);
   const hovered = hoverIdx != null ? data[hoverIdx] : null;
 
   return (
@@ -112,21 +133,19 @@ function TrafficTrendChart({ data, mode = "bps" }) {
         ))}
 
         {/* X Axis labels */}
-        {data.map((d, i) =>
-          i % xTickStep === 0 || i === data.length - 1 ? (
-            <text
-              key={i}
-              x={xScale(i)}
-              y={height - 6}
-              textAnchor="middle"
-              fill="#64748b"
-              fontSize="10"
-              fontFamily="monospace"
-            >
-              {NFUtils.formatShortTime(d.ts)}
-            </text>
-          ) : null
-        )}
+        {xTickIndices.map((i) => (
+          <text
+            key={i}
+            x={xScale(i)}
+            y={height - 6}
+            textAnchor={i === data.length - 1 ? "end" : i === 0 ? "start" : "middle"}
+            fill="#64748b"
+            fontSize="10"
+            fontFamily="monospace"
+          >
+            {NFUtils.formatShortTime(data[i].ts)}
+          </text>
+        ))}
 
         {/* Series */}
         {mode === "direction" ? (
@@ -439,7 +458,7 @@ function TopologyGraph({ nodes, edges, selectedNode, onSelectNode }) {
 function LatencyTrendChart({ data }) {
   const width = 760;
   const height = 210;
-  const pad = { top: 18, right: 16, bottom: 28, left: 56 };
+  const pad = { top: 18, right: 24, bottom: 28, left: 56 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
 
@@ -451,7 +470,7 @@ function LatencyTrendChart({ data }) {
   const xScale = (i) => pad.left + (data.length === 1 ? plotW / 2 : (i / (data.length - 1)) * plotW);
   const yScale = (v) => pad.top + plotH - (v / maxVal) * plotH;
   const pathFor = (k) => data.map((d, i) => `${i === 0 ? "M" : "L"}${xScale(i).toFixed(1)},${yScale(d[k] || 0).toFixed(1)}`).join(" ");
-  const step = Math.max(1, Math.floor(data.length / 6));
+  const xTickIndices = computeXTicks(data.length, xScale, 64);
 
   return (
     <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: "auto", display: "block" }}>
@@ -463,13 +482,19 @@ function LatencyTrendChart({ data }) {
           </text>
         </g>
       ))}
-      {data.map((d, i) =>
-        i % step === 0 || i === data.length - 1 ? (
-          <text key={i} x={xScale(i)} y={height - 6} textAnchor="middle" fill="#64748b" fontSize="10" fontFamily="monospace">
-            {NFUtils.formatShortTime(d.ts)}
-          </text>
-        ) : null
-      )}
+      {xTickIndices.map((i) => (
+        <text
+          key={i}
+          x={xScale(i)}
+          y={height - 6}
+          textAnchor={i === data.length - 1 ? "end" : i === 0 ? "start" : "middle"}
+          fill="#64748b"
+          fontSize="10"
+          fontFamily="monospace"
+        >
+          {NFUtils.formatShortTime(data[i].ts)}
+        </text>
+      ))}
       <path d={pathFor("ttfb_ms")} fill="none" stroke="#a855f7" strokeWidth="2.2" />
       <path d={pathFor("rtt_ms")} fill="none" stroke="#06b6d4" strokeWidth="2.2" />
     </svg>
