@@ -1,6 +1,6 @@
 # Allenit流量分析系统 (React 18 + SQLite3)
 
-[![Version](https://img.shields.io/badge/release-v1.0-06b6d4.svg)](https://github.com/allenit2024-star/netflow/releases)
+[![Version](https://img.shields.io/badge/release-v1.1-06b6d4.svg)](https://github.com/allenit2024-star/netflow/releases)
 [![Arch](https://img.shields.io/badge/arch-x86__64%20%7C%20ARM64%20%7C%20LoongArch-10b981.svg)](#三系统要求与国产化兼容矩阵)
 [![Zero Dependency](https://img.shields.io/badge/backend-Python3%20Stdlib%20%2B%20SQLite3-3b82f6.svg)](#二技术架构)
 [![License](https://img.shields.io/badge/license-MIT-a855f7.svg)](LICENSE)
@@ -129,19 +129,19 @@ curl -fsSL https://raw.githubusercontent.com/allenit2024-star/netflow/main/insta
 
 ### 方式二：离线安装包部署（适合内网 / 信创隔离环境）
 
-1. 从 [GitHub Releases](https://github.com/allenit2024-star/netflow/releases) 下载生产安装包 `allenit-netflow-v1.0.tar.gz` 并上传至目标服务器。
+1. 从 [GitHub Releases](https://github.com/allenit2024-star/netflow/releases) 下载生产安装包 `allenit-netflow-v1.1.tar.gz` 并上传至目标服务器。
 2. 解压并运行安装脚本（自动识别当前目录离线包，全程无需外网）：
 
 ```bash
-tar -xzf allenit-netflow-v1.0.tar.gz
-cd allenit-netflow-v1.0
+tar -xzf allenit-netflow-v1.1.tar.gz
+cd allenit-netflow-v1.1
 sudo bash install.sh
 ```
 
 也可以直接指定离线包路径一键安装：
 
 ```bash
-sudo bash install.sh --package ./allenit-netflow-v1.0.tar.gz install
+sudo bash install.sh --package ./allenit-netflow-v1.1.tar.gz install
 ```
 
 ### 运维管理菜单与快捷命令
@@ -150,7 +150,7 @@ sudo bash install.sh --package ./allenit-netflow-v1.0.tar.gz install
 
 ```text
 ==============================================================
-         Allenit流量分析系统 运维管理控制台 (v1.0)
+         Allenit流量分析系统 运维管理控制台 (v1.1)
 ==============================================================
   1. 一键安装流量分析系统      (自动检测环境、安装依赖、配置防火墙与 systemd)
   2. 一键升级流量分析系统      (自动备份程序，完整保留 SQLite3 数据库与配置)

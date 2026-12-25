@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import sys
 import tarfile
 import tempfile
@@ -20,7 +21,7 @@ import time
 import urllib.request
 from typing import Optional, Tuple
 
-from db import db_write, get_connection, log_audit
+from db import DB_PATH, db_write, get_connection, log_audit
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VERSION_FILE = os.path.join(ROOT_DIR, "VERSION")
@@ -244,8 +245,8 @@ class SystemUpdater:
             if not src_root:
                 raise ValueError("安装包结构异常：未找到 backend/ 与 frontend/ 目录")
 
-            # Backup current code (keep last 3 backups; never touch SQLite3 DB!)
-            self.progress = "正在备份当前版本代码..."
+            # Backup current code AND hot-backup SQLite3 DB (never overwrite existing DB or data/!)
+            self.progress = "正在备份当前版本代码与 SQLite3 数据库..."
             bak_root = os.path.join(ROOT_DIR, ".backups")
             os.makedirs(bak_root, exist_ok=True)
             bak_dir = os.path.join(bak_root, f"backup_{get_local_version()}_{int(time.time())}")
@@ -256,14 +257,23 @@ class SystemUpdater:
                     shutil.copytree(src_item, os.path.join(bak_dir, item))
                 elif os.path.isfile(src_item):
                     shutil.copy2(src_item, os.path.join(bak_dir, item))
+            if os.path.isfile(DB_PATH):
+                db_bak = os.path.join(bak_dir, "netflow.db.bak")
+                src_db = sqlite3.connect(DB_PATH)
+                dst_db = sqlite3.connect(db_bak)
+                try:
+                    src_db.backup(dst_db)
+                finally:
+                    dst_db.close()
+                    src_db.close()
 
             # Prune old backups > 3
             baks = sorted(os.listdir(bak_root))
             for old in baks[:-3]:
                 shutil.rmtree(os.path.join(bak_root, old), ignore_errors=True)
 
-            # Apply new files
-            self.progress = f"正在部署新版本 {latest['tag_name']}..."
+            # Apply ONLY code & docs files — NEVER touch data/, *.db, or /etc/allenit-netflow/env
+            self.progress = f"正在部署新版本 {latest['tag_name']}（保留已有数据）..."
             for folder in ("backend", "frontend"):
                 dst = os.path.join(ROOT_DIR, folder)
                 if os.path.isdir(dst):

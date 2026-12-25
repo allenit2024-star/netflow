@@ -11,7 +11,7 @@ set -o pipefail
 
 APP_NAME="allenit-netflow"
 DISPLAY_NAME="Allenit流量分析系统"
-VERSION="v1.0"
+VERSION="v1.1"
 GITHUB_REPO="allenit2024-star/netflow"
 RELEASE_TAR="allenit-netflow-${VERSION}.tar.gz"
 RELEASE_URL="https://github.com/${GITHUB_REPO}/releases/download/${VERSION}/${RELEASE_TAR}"
@@ -392,17 +392,28 @@ do_upgrade() {
         return 1
     fi
     ensure_dependencies || return 1
+    load_env_defaults
 
-    local bak_dir="${INSTALL_DIR}.bak.$(date +%Y%m%d%H%M%S)"
-    log_info "正在备份当前程序至 ${bak_dir} (数据库 ${DATA_DIR} 保持不动)..."
+    local ts
+    ts="$(date +%Y%m%d%H%M%S)"
+    local bak_dir="${INSTALL_DIR}.bak.${ts}"
+    log_info "正在备份当前程序至 ${bak_dir} (绝不覆盖已有数据库 ${NETFLOW_DB_PATH} 与配置 ${ENV_FILE})..."
     cp -a "${INSTALL_DIR}" "${bak_dir}"
+
+    # Hot-backup SQLite3 database before upgrade without modifying original data
+    if [[ -f "${NETFLOW_DB_PATH}" ]]; then
+        mkdir -p "${DATA_DIR}/backups"
+        local db_bak="${DATA_DIR}/backups/netflow_${ts}.db"
+        python3 -c "import sqlite3; src=sqlite3.connect('${NETFLOW_DB_PATH}'); dst=sqlite3.connect('${db_bak}'); src.backup(dst); dst.close(); src.close()" 2>/dev/null || cp -f "${NETFLOW_DB_PATH}" "${db_bak}"
+        log_ok "已自动热备份现有数据库至: ${db_bak}"
+    fi
 
     stop_service
     if fetch_and_extract "${INSTALL_DIR}" "${LOCAL_PACKAGE:-}"; then
         chmod +x "${INSTALL_DIR}/install.sh" 2>/dev/null || true
         write_systemd_service
         start_service
-        log_ok "${DISPLAY_NAME} 升级完成！历史数据与配置已完整保留。"
+        log_ok "${DISPLAY_NAME} 升级完成！已有数据库 (${NETFLOW_DB_PATH}) 与环境配置 (${ENV_FILE}) 完整保留，未被覆盖。"
     else
         log_err "升级失败，正在回滚至备份版本..."
         rm -rf "${INSTALL_DIR}"
