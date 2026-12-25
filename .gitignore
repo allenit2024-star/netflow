@@ -8,8 +8,9 @@ __pycache__/
 *.py[cod]
 *.pyo
 
-# Release artifacts
+# Release artifacts & auto-update backups
 dist/
+.backups/
 
 # OS & editor files
 .DS_Store

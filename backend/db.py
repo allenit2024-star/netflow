@@ -331,6 +331,12 @@ def init_db():
                 can_execute INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (role, module_key)
             );
+
+            CREATE TABLE IF NOT EXISTS system_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
             """
         )
 

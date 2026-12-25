@@ -2,7 +2,7 @@ const { useState, useEffect, useCallback } = React;
 const { TrafficTrendChart, DonutChart, TopologyGraph } = window.NFCharts;
 const { NpmQosPage, ThreatIntelSoarPage, AssetsCloudPage, GovernancePage } = window.NFEnterprisePages;
 const { ProtocolAnalysisPage, TcpDiagnosticsPage, HostProfilePage, FlowSqlPage } = window.NFDeepPages;
-const { UserRbacPage, OtherAuthPage } = window.NFSettingsPages;
+const { UserRbacPage, OtherAuthPage, SystemUpdatePage } = window.NFSettingsPages;
 const {
   formatBps,
   formatBytes,
@@ -40,6 +40,7 @@ function App() {
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [collector, setCollector] = useState(null);
   const [openAlertsCount, setOpenAlertsCount] = useState(0);
+  const [hasUpdate, setHasUpdate] = useState(false);
   const [user, setUser] = useState({ username: "admin", role: "admin", display_name: "系统管理员", department: "网络与安全部" });
   const [loggedOut, setLoggedOut] = useState(!window.NFUtils.getToken());
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -59,14 +60,16 @@ function App() {
 
   const loadGlobalStatus = useCallback(async () => {
     try {
-      const [col, al, me] = await Promise.all([
+      const [col, al, me, upd] = await Promise.all([
         apiFetch("/api/collector/status"),
         apiFetch("/api/alerts?status=open"),
         apiFetch("/api/auth/me"),
+        apiFetch("/api/system/update-status"),
       ]);
       setCollector(col);
       setOpenAlertsCount(al.counts ? al.counts.open : 0);
       setUser(me);
+      setHasUpdate(Boolean(upd && upd.has_update));
     } catch (_) {}
   }, []);
 
@@ -185,6 +188,7 @@ function App() {
       items: [
         { id: "users_rbac", label: "用户权限", icon: "👥" },
         { id: "external_auth", label: "其他鉴权", icon: "🔑" },
+        { id: "system_update", label: "系统更新", icon: "🔄", badge: hasUpdate ? "NEW" : 0 },
       ],
     },
   ];
@@ -260,7 +264,7 @@ function App() {
                     <span>{item.icon}</span>
                     <span>{item.label}</span>
                   </div>
-                  {item.badge > 0 && <span className="nav-badge">{item.badge}</span>}
+                  {Boolean(item.badge) && <span className="nav-badge">{item.badge}</span>}
                 </div>
               ))}
             </div>
@@ -399,6 +403,9 @@ function App() {
           )}
           {page === "external_auth" && (
             <OtherAuthPage showToast={showToast} />
+          )}
+          {page === "system_update" && (
+            <SystemUpdatePage showToast={showToast} />
           )}
         </main>
 

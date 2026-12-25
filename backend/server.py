@@ -36,6 +36,7 @@ from analysis import (
     reconstruct_session,
 )
 from collector import TrafficEngine
+from updater import SystemUpdater
 from db import (
     create_session,
     db_write,
@@ -84,6 +85,7 @@ BUCKET_SECONDS = {
 }
 
 engine = TrafficEngine(udp_port=UDP_PORT, sflow_port=SFLOW_PORT)
+updater = SystemUpdater()
 
 
 def parse_range(qs: dict, default: str = "1h"):
@@ -358,6 +360,8 @@ class NetFlowHandler(BaseHTTPRequestHandler):
             elif path == "/api/api-tokens":
                 if self._require_role(("admin", "secops")):
                     self._handle_api_tokens()
+            elif path == "/api/system/update-status":
+                self._send_json(updater.get_status())
             elif path == "/api/reports/summary":
                 self._handle_report_summary(qs)
             elif path == "/api/reports/export-html":
@@ -420,6 +424,16 @@ class NetFlowHandler(BaseHTTPRequestHandler):
                 user = self._require_role(("admin", "secops"))
                 if user:
                     self._create_api_token(body, user)
+            elif path == "/api/system/check-update":
+                user = self._require_role(("admin",), module_key="system_rbac", perm="can_execute")
+                if user:
+                    res = updater.check_for_updates()
+                    self._send_json(res, 200 if res.get("ok") else 502)
+            elif path == "/api/system/apply-update":
+                user = self._require_role(("admin",), module_key="system_rbac", perm="can_execute")
+                if user:
+                    res = updater.apply_update(operator_name=user["username"], operator_role=user["role"], trigger_restart=True)
+                    self._send_json(res, 200 if res.get("ok") else 400)
             elif m_prov_test:
                 user = self._require_role(("admin",))
                 if user:
@@ -485,6 +499,11 @@ class NetFlowHandler(BaseHTTPRequestHandler):
             m_prov = re.match(r"^/api/auth-providers/(\d+)$", path)
             if path == "/api/auth/profile":
                 self._update_profile(body)
+            elif path == "/api/system/update-config":
+                user = self._require_role(("admin",), module_key="system_rbac", perm="can_write")
+                if user:
+                    cfg = updater.update_config(body, user)
+                    self._send_json({"ok": True, "config": cfg})
             elif path == "/api/rbac/matrix":
                 user = self._require_role(("admin",))
                 if user:
@@ -1429,12 +1448,14 @@ class NetFlowHandler(BaseHTTPRequestHandler):
 def main():
     init_db()
     engine.start()
+    updater.start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), NetFlowHandler)
     print(f"[Allenit流量分析系统] HTTP running at http://localhost:{PORT}")
     print(f"[Allenit流量分析系统] NetFlow v5/v9/IPFIX UDP:{UDP_PORT} | sFlow v5 UDP:{SFLOW_PORT}")
 
     def _shutdown(signum, frame):
         engine.stop()
+        updater.stop()
         threading.Thread(target=server.shutdown, daemon=True).start()
 
     signal.signal(signal.SIGINT, _shutdown)
@@ -1443,6 +1464,7 @@ def main():
         server.serve_forever()
     finally:
         engine.stop()
+        updater.stop()
         server.server_close()
 
 

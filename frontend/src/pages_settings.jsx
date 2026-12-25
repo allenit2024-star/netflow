@@ -373,4 +373,181 @@ function OtherAuthPage({ showToast }) {
   );
 }
 
-window.NFSettingsPages = { UserRbacPage, OtherAuthPage };
+/* ================= 3. 系统更新 (ONLINE CHECK & AUTO-UPDATE) ================= */
+function SystemUpdatePage({ showToast }) {
+  const { formatTime, apiFetch } = window.NFUtils;
+  const [st, setSt] = sUseState(null);
+  const [checking, setChecking] = sUseState(false);
+  const [applying, setApplying] = sUseState(false);
+  const [cfg, setCfg] = sUseState({ auto_check_enabled: true, auto_update_enabled: false, check_interval_hours: 6 });
+
+  const load = sUseCallback(async () => {
+    try {
+      const res = await apiFetch("/api/system/update-status");
+      setSt(res);
+      if (res.config) setCfg(res.config);
+    } catch (err) {
+      showToast("获取更新状态失败: " + err.message);
+    }
+  }, [showToast]);
+
+  sUseEffect(() => { load(); }, [load]);
+
+  const checkNow = async () => {
+    setChecking(true);
+    try {
+      const res = await apiFetch("/api/system/check-update", { method: "POST" });
+      setSt(res.status);
+      showToast(res.status.has_update ? `发现新版本 ${res.status.latest?.tag_name}` : `当前已是最新版本 (${res.status.current_version})`);
+    } catch (err) {
+      showToast("检查更新失败: " + err.message);
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const saveConfig = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch("/api/system/update-config", { method: "PATCH", body: JSON.stringify(cfg) });
+      setCfg(res.config);
+      showToast("自动更新策略已保存");
+    } catch (err) {
+      showToast("保存失败: " + err.message);
+    }
+  };
+
+  const applyUpdate = async () => {
+    if (!window.confirm(`确认立即在线升级到 ${st?.latest?.tag_name} 吗？\n系统将自动备份代码、校验 SHA-256 并平滑重启，SQLite3 数据库与配置完整保留。`)) {
+      return;
+    }
+    setApplying(true);
+    try {
+      const res = await apiFetch("/api/system/apply-update", { method: "POST" });
+      showToast(res.message || "升级完成，服务正在重启，请 5 秒后刷新页面");
+      setTimeout(() => window.location.reload(), 5000);
+    } catch (err) {
+      showToast("升级失败: " + err.message);
+      setApplying(false);
+    }
+  };
+
+  if (!st) return <div className="card">正在加载系统更新状态...</div>;
+  const latest = st.latest;
+
+  return (
+    <>
+      <div className="kpi-grid">
+        <div className="kpi-card" style={{ "--kpi-color": "#06b6d4" }}>
+          <div className="kpi-label"><span>当前运行版本</span><span className="badge badge-cyan">LOCAL</span></div>
+          <div className="kpi-value">{st.current_version}</div>
+          <div className="kpi-sub">仓库: {st.repo}</div>
+        </div>
+        <div className="kpi-card" style={{ "--kpi-color": st.has_update ? "#f59e0b" : "#10b981" }}>
+          <div className="kpi-label"><span>GitHub 最新版本</span><span className={`badge ${st.has_update ? "badge-amber" : "badge-emerald"}`}>{st.has_update ? "有新版本" : "已是最新"}</span></div>
+          <div className="kpi-value">{latest?.tag_name || "-"}</div>
+          <div className="kpi-sub">上次检测: {st.last_check_at ? formatTime(st.last_check_at) : "尚未检测"}</div>
+        </div>
+        <div className="kpi-card" style={{ "--kpi-color": "#a855f7" }}>
+          <div className="kpi-label"><span>自动检查策略</span><span className="badge badge-purple">SCHEDULER</span></div>
+          <div className="kpi-value">{cfg.auto_check_enabled ? `每 ${cfg.check_interval_hours}h` : "已关闭"}</div>
+          <div className="kpi-sub">静默自动更新: {cfg.auto_update_enabled ? "已开启" : "已关闭 (手动确认)"}</div>
+        </div>
+        <div className="kpi-card" style={{ "--kpi-color": "#3b82f6" }}>
+          <div className="kpi-label"><span>安全校验机制</span><span className="badge badge-blue">SHA-256</span></div>
+          <div className="kpi-value">已启用</div>
+          <div className="kpi-sub">自动备份旧版 + Tar-Slip 防护 + 保留数据库</div>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <div>
+            <div className="card-title">🔄 在线版本检测与一键热升级</div>
+            <div className="card-subtitle">直接对接 GitHub Releases 发布包，升级过程自动保留 SQLite3 数据库与环境配置（仅 Admin 可操作）</div>
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn btn-sm" disabled={checking || applying} onClick={checkNow}>
+              {checking ? "检测中..." : "🔍 立即检查更新"}
+            </button>
+            <button className="btn btn-primary btn-sm" disabled={!st.has_update || applying} onClick={applyUpdate}>
+              {applying ? "正在升级并重启..." : `🚀 一键在线升级${latest?.tag_name ? " (" + latest.tag_name + ")" : ""}`}
+            </button>
+          </div>
+        </div>
+
+        {st.last_error && (
+          <div style={{ marginBottom: 12, padding: 10, borderRadius: 6, background: "rgba(244,63,94,0.14)", border: "1px solid rgba(244,63,94,0.4)", color: "#fda4af", fontSize: 12 }}>
+            最近错误：{st.last_error}
+          </div>
+        )}
+        {st.last_update_log && (
+          <div style={{ marginBottom: 12, padding: 10, borderRadius: 6, background: "rgba(16,185,129,0.12)", border: "1px solid rgba(16,185,129,0.35)", color: "#6ee7b7", fontSize: 12 }}>
+            最近升级记录：{st.last_update_log}
+          </div>
+        )}
+
+        {latest ? (
+          <div style={{ background: "#0b1220", border: "1px solid #1e293b", borderRadius: 8, padding: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 8 }}>
+              <div style={{ fontWeight: 600, fontSize: 13.5 }}>
+                {latest.name} <span className="badge badge-cyan">{latest.tag_name}</span>
+              </div>
+              <a href={latest.html_url} target="_blank" rel="noreferrer" className="footer-link" style={{ fontSize: 12 }}>
+                查看 GitHub Release 详情 ↗
+              </a>
+            </div>
+            <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", fontSize: 12, color: "#cbd5e1", lineHeight: 1.6, margin: 0 }}>
+              {latest.body || "暂无发布说明"}
+            </pre>
+          </div>
+        ) : (
+          <div style={{ color: "#64748b", padding: 12 }}>点击右上角「立即检查更新」拉取最新 Release 信息。</div>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <div>
+            <div className="card-title">⚙️ 自动检查与自动更新策略配置</div>
+            <div className="card-subtitle">生产环境建议开启「定时自动检查」，按需决定是否开启「自动静默升级」</div>
+          </div>
+        </div>
+        <form onSubmit={saveConfig} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+            <input
+              type="checkbox"
+              checked={cfg.auto_check_enabled}
+              onChange={(e) => setCfg({ ...cfg, auto_check_enabled: e.target.checked })}
+            />
+            <span>开启后台定时自动检查 GitHub 新版本</span>
+          </label>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+            <input
+              type="checkbox"
+              checked={cfg.auto_update_enabled}
+              onChange={(e) => setCfg({ ...cfg, auto_update_enabled: e.target.checked })}
+            />
+            <span>检测到新版本后自动下载校验并静默升级重启（需先开启自动检查）</span>
+          </label>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span style={{ color: "#94a3b8" }}>检查间隔：</span>
+            <select
+              className="select"
+              value={cfg.check_interval_hours}
+              onChange={(e) => setCfg({ ...cfg, check_interval_hours: Number(e.target.value) })}
+            >
+              <option value={1}>每 1 小时</option>
+              <option value={6}>每 6 小时（推荐）</option>
+              <option value={12}>每 12 小时</option>
+              <option value={24}>每 24 小时</option>
+            </select>
+            <button type="submit" className="btn btn-primary btn-sm">保存策略</button>
+          </div>
+        </form>
+      </div>
+    </>
+  );
+}
+
+window.NFSettingsPages = { UserRbacPage, OtherAuthPage, SystemUpdatePage };
