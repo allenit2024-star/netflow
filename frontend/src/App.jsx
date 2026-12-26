@@ -976,7 +976,21 @@ function FlowExplorerPage({ range, preset, showToast }) {
               <div className="kv-k">L4 / L7 协议</div><div className="kv-v">{selectedFlow.protocol} / {selectedFlow.app_name} ({selectedFlow.app_category}) · <span className="badge badge-cyan">{selectedFlow.dpi_confidence || "PORT"}</span></div>
               <div className="kv-k">DPI 解析详情</div><div className="kv-v">{selectedFlow.l7_detail || "-"}</div>
               <div className="kv-k">DPI SNI / DNS</div><div className="kv-v">{selectedFlow.sni_host || selectedFlow.dns_query || "-"}</div>
-              <div className="kv-k">TLS JA3 指纹</div><div className="kv-v">{selectedFlow.ja3_hash || "-"}</div>
+              <div className="kv-k">TLS ALPN</div><div className="kv-v">{selectedFlow.tls_alpn || "-"}</div>
+              <div className="kv-k">TLS JA3 / JA3S</div><div className="kv-v">{selectedFlow.ja3_hash || "-"} / {selectedFlow.ja3s_hash || "-"}</div>
+              <div className="kv-k">X.509 证书</div>
+              <div className="kv-v">
+                {selectedFlow.tls_cert_cn || selectedFlow.tls_cert_issuer ? (
+                  <>
+                    CN={selectedFlow.tls_cert_cn || "-"} · Issuer={selectedFlow.tls_cert_issuer || "-"}{" "}
+                    {selectedFlow.tls_cert_flags && (
+                      <span className={`badge ${selectedFlow.tls_cert_flags.includes("SELF_SIGNED") ? "badge-rose" : "badge-emerald"}`}>
+                        {selectedFlow.tls_cert_flags}
+                      </span>
+                    )}
+                  </>
+                ) : "-"}
+              </div>
               <div className="kv-k">TCP 性能指标</div><div className="kv-v">RTT {selectedFlow.rtt_ms}ms · TTFB {selectedFlow.app_latency_ms}ms · 重传 {selectedFlow.retrans_packets} · 零窗 {selectedFlow.zero_window}</div>
               <div className="kv-k">QoS / DSCP</div><div className="kv-v">{selectedFlow.qos_class} (ToS {selectedFlow.tos_dscp})</div>
               <div className="kv-k">字节 / 包数</div><div className="kv-v">{formatBytes(selectedFlow.bytes)} / {selectedFlow.packets} pkts ({selectedFlow.duration_ms}ms)</div>

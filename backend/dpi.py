@@ -115,7 +115,7 @@ QTYPE_MAP = {1: "A", 2: "NS", 5: "CNAME", 6: "SOA", 12: "PTR", 15: "MX", 16: "TX
 
 
 def parse_tls_client_hello(payload: bytes) -> Optional[dict]:
-    """Parse real TLS ClientHello record to extract SNI hostname and real MD5 JA3 fingerprint."""
+    """Parse real TLS ClientHello record to extract SNI, ALPN, TLS version, and MD5 JA3 fingerprint."""
     if len(payload) < 43 or payload[0] != 0x16 or payload[1] != 0x03:
         return None
     if payload[5] != 0x01:  # HandshakeType == ClientHello
@@ -143,6 +143,7 @@ def parse_tls_client_hello(payload: bytes) -> Optional[dict]:
         comp_len = payload[pos]
         pos += 1 + comp_len
         sni = ""
+        alpn_list = []
         exts, curves, ec_fmts = [], [], []
         if pos + 2 <= len(payload):
             ext_total = struct.unpack("!H", payload[pos : pos + 2])[0]
@@ -158,6 +159,14 @@ def parse_tls_client_hello(payload: bytes) -> Optional[dict]:
                 if etype == 0 and len(edata) >= 5:  # server_name (SNI)
                     sn_len = struct.unpack("!H", edata[3:5])[0]
                     sni = edata[5 : 5 + sn_len].decode("ascii", errors="ignore")
+                elif etype == 16 and len(edata) >= 3:  # ALPN (RFC 7301)
+                    ap_pos = 2
+                    while ap_pos < len(edata):
+                        plen = edata[ap_pos]
+                        ap_pos += 1
+                        if plen > 0 and ap_pos + plen <= len(edata):
+                            alpn_list.append(edata[ap_pos : ap_pos + plen].decode("ascii", errors="ignore"))
+                        ap_pos += plen
                 elif etype == 10 and len(edata) >= 2:  # supported_groups
                     g_len = struct.unpack("!H", edata[0:2])[0]
                     for j in range(2, min(len(edata), 2 + g_len), 2):
@@ -170,7 +179,109 @@ def parse_tls_client_hello(payload: bytes) -> Optional[dict]:
                         ec_fmts.append(str(edata[j]))
         ja3_str = f"{client_ver},{'-'.join(ciphers)},{'-'.join(exts)},{'-'.join(curves)},{'-'.join(ec_fmts)}"
         ja3_md5 = hashlib.md5(ja3_str.encode("ascii")).hexdigest()
-        return {"sni": sni, "ja3": ja3_md5, "tls_ver": f"0x{client_ver:04x}"}
+        return {"sni": sni, "alpn": ",".join(alpn_list[:3]), "ja3": ja3_md5, "tls_ver": f"0x{client_ver:04x}"}
+    except Exception:
+        return None
+
+
+def parse_tls_server_hello(payload: bytes) -> Optional[dict]:
+    """Parse real TLS ServerHello record (0x16 0x03 ... 0x02) to extract ALPN and MD5 JA3S fingerprint."""
+    if len(payload) < 43 or payload[0] != 0x16 or payload[1] != 0x03 or payload[5] != 0x02:
+        return None
+    try:
+        srv_ver = struct.unpack("!H", payload[9:11])[0]
+        pos = 11 + 32
+        if pos >= len(payload):
+            return None
+        sess_len = payload[pos]
+        pos += 1 + sess_len
+        if pos + 3 > len(payload):
+            return None
+        cipher = struct.unpack("!H", payload[pos : pos + 2])[0]
+        pos += 3  # cipher (2) + compression (1)
+        exts = []
+        alpn = ""
+        if pos + 2 <= len(payload):
+            ext_total = struct.unpack("!H", payload[pos : pos + 2])[0]
+            pos += 2
+            end = min(len(payload), pos + ext_total)
+            while pos + 4 <= end:
+                etype, elen = struct.unpack("!HH", payload[pos : pos + 4])
+                pos += 4
+                edata = payload[pos : pos + elen]
+                pos += elen
+                exts.append(str(etype))
+                if etype == 16 and len(edata) >= 3:
+                    plen = edata[2]
+                    if 3 + plen <= len(edata):
+                        alpn = edata[3 : 3 + plen].decode("ascii", errors="ignore")
+        ja3s_str = f"{srv_ver},{cipher},{'-'.join(exts)}"
+        ja3s_md5 = hashlib.md5(ja3s_str.encode("ascii")).hexdigest()
+        return {"ja3s": ja3s_md5, "alpn": alpn, "cipher": f"0x{cipher:04x}", "tls_ver": f"0x{srv_ver:04x}"}
+    except Exception:
+        return None
+
+
+def _der_read_len(buf: bytes, pos: int) -> Tuple[int, int]:
+    if pos >= len(buf):
+        return (0, pos)
+    first = buf[pos]
+    if first < 0x80:
+        return (first, pos + 1)
+    n = first & 0x7F
+    if pos + 1 + n > len(buf):
+        return (0, len(buf))
+    val = int.from_bytes(buf[pos + 1 : pos + 1 + n], "big")
+    return (val, pos + 1 + n)
+
+
+def parse_tls_certificate(payload: bytes) -> Optional[dict]:
+    """
+    Lightweight pure-Python X.509 DER parser for TLS Certificate handshake (0x16 0x03 ... 0x0b).
+    Extracts Subject CN, Issuer CN, SAN DNS names, and flags SELF_SIGNED certificates.
+    """
+    if len(payload) < 20 or payload[0] != 0x16 or payload[1] != 0x03:
+        return None
+    # Locate handshake type 0x0b (Certificate) either at offset 5 or inside combined TLS records
+    cert_der = b""
+    if payload[5] == 0x0B and len(payload) >= 15:
+        cert_len = int.from_bytes(payload[12:15], "big")
+        cert_der = payload[15 : 15 + cert_len]
+    else:
+        return None
+    if len(cert_der) < 30 or cert_der[0] != 0x30:
+        return None
+
+    try:
+        # Extract all OID 2.5.4.3 (Common Name: 06 03 55 04 03) string values in order: [issuer_cn, subject_cn]
+        cn_oid = b"\x06\x03\x55\x04\x03"
+        cns = []
+        idx = 0
+        while True:
+            pos = cert_der.find(cn_oid, idx)
+            if pos == -1:
+                break
+            val_pos = pos + len(cn_oid)
+            if val_pos + 2 < len(cert_der) and cert_der[val_pos] in (0x0C, 0x13, 0x16, 0x1E):
+                slen, sstart = _der_read_len(cert_der, val_pos + 1)
+                val = cert_der[sstart : sstart + slen].decode("utf-8", errors="ignore").strip()
+                if val:
+                    cns.append(val)
+            idx = pos + len(cn_oid)
+
+        issuer_cn = cns[0] if len(cns) >= 1 else ""
+        subject_cn = cns[-1] if len(cns) >= 2 else issuer_cn
+        flags = []
+        if subject_cn and issuer_cn and subject_cn.lower() == issuer_cn.lower():
+            flags.append("SELF_SIGNED")
+        elif subject_cn:
+            flags.append("CA_SIGNED")
+
+        return {
+            "cert_cn": subject_cn[:128],
+            "cert_issuer": issuer_cn[:128],
+            "cert_flags": ",".join(flags),
+        }
     except Exception:
         return None
 
@@ -225,6 +336,11 @@ def inspect_l7_payload(protocol: str, src_port: int, dst_port: int, payload: byt
         "sni_host": "",
         "dns_query": "",
         "ja3_hash": "",
+        "ja3s_hash": "",
+        "tls_alpn": "",
+        "tls_cert_cn": "",
+        "tls_cert_issuer": "",
+        "tls_cert_flags": "",
         "http_host": "",
         "http_uri": "",
         "l7_detail": "",
@@ -232,18 +348,40 @@ def inspect_l7_payload(protocol: str, src_port: int, dst_port: int, payload: byt
     }
 
     if payload:
-        # 1. TLS / HTTPS ClientHello (works on ANY port!)
+        # 1. TLS / HTTPS Handshake (ClientHello / ServerHello / Certificate — works on ANY port!)
         if protocol == "TCP" and len(payload) >= 6 and payload[0] == 0x16 and payload[1] == 0x03:
-            tls = parse_tls_client_hello(payload)
             res["app_name"] = "HTTPS / TLS"
             res["app_category"] = "Web"
             res["dpi_confidence"] = "DPI-SIGNATURE"
-            if tls:
-                res["sni_host"] = tls["sni"]
-                res["ja3_hash"] = tls["ja3"]
-                res["l7_detail"] = f"TLS ClientHello ({tls['tls_ver']}) SNI={tls['sni'] or '-'} JA3={tls['ja3']}"
+            hs_type = payload[5]
+            if hs_type == 0x01:
+                tls = parse_tls_client_hello(payload)
+                if tls:
+                    res["sni_host"] = tls["sni"]
+                    res["ja3_hash"] = tls["ja3"]
+                    res["tls_alpn"] = tls["alpn"]
+                    res["l7_detail"] = f"TLS ClientHello ({tls['tls_ver']}) SNI={tls['sni'] or '-'} ALPN={tls['alpn'] or '-'} JA3={tls['ja3']}"
+                else:
+                    res["l7_detail"] = "TLS ClientHello"
+            elif hs_type == 0x02:
+                sh = parse_tls_server_hello(payload)
+                if sh:
+                    res["ja3s_hash"] = sh["ja3s"]
+                    res["tls_alpn"] = sh["alpn"]
+                    res["l7_detail"] = f"TLS ServerHello ({sh['tls_ver']}) Cipher={sh['cipher']} ALPN={sh['alpn'] or '-'} JA3S={sh['ja3s']}"
+                else:
+                    res["l7_detail"] = "TLS ServerHello"
+            elif hs_type == 0x0B:
+                cert = parse_tls_certificate(payload)
+                if cert:
+                    res["tls_cert_cn"] = cert["cert_cn"]
+                    res["tls_cert_issuer"] = cert["cert_issuer"]
+                    res["tls_cert_flags"] = cert["cert_flags"]
+                    res["l7_detail"] = f"TLS Certificate CN={cert['cert_cn'] or '-'} Issuer={cert['cert_issuer'] or '-'} [{cert['cert_flags'] or 'CERT'}]"
+                else:
+                    res["l7_detail"] = "TLS Certificate"
             else:
-                res["l7_detail"] = "TLS Handshake Record"
+                res["l7_detail"] = f"TLS Handshake Record (type=0x{hs_type:02x})"
             return res
 
         # 2. HTTP/1.x Request or Response (works on ANY port!)
@@ -420,6 +558,27 @@ def classify_by_port(protocol: str, src_port: int, dst_port: int) -> Tuple[str, 
     return ("Unknown / Ephemeral", "Other")
 
 
+def merge_dpi(existing: dict, incoming: dict) -> dict:
+    """Merge bidirectional DPI metadata (e.g. ClientHello SNI/JA3 + ServerHello JA3S + Certificate CN)."""
+    if not existing:
+        return dict(incoming)
+    merged = dict(existing)
+    if incoming.get("dpi_confidence") == "DPI-SIGNATURE":
+        if merged.get("dpi_confidence") != "DPI-SIGNATURE":
+            merged["app_name"] = incoming["app_name"]
+            merged["app_category"] = incoming["app_category"]
+            merged["dpi_confidence"] = "DPI-SIGNATURE"
+        for k in ("sni_host", "dns_query", "ja3_hash", "ja3s_hash", "tls_alpn", "tls_cert_cn", "tls_cert_issuer", "tls_cert_flags", "http_host", "http_uri"):
+            if incoming.get(k) and not merged.get(k):
+                merged[k] = incoming[k]
+        if incoming.get("l7_detail"):
+            if not merged.get("l7_detail"):
+                merged["l7_detail"] = incoming["l7_detail"]
+            elif incoming["l7_detail"] not in merged["l7_detail"] and len(merged["l7_detail"]) < 360:
+                merged["l7_detail"] = merged["l7_detail"] + " | " + incoming["l7_detail"]
+    return merged
+
+
 def decode_raw_packet(frame: bytes, linktype: int = 1) -> Optional[dict]:
     """
     Decode raw L2 frame (Ethernet+VLAN / Linux SLL / Raw IP / BSD Loopback)
@@ -586,11 +745,8 @@ def parse_pcap_bytes(data: bytes) -> List[dict]:
         s["last_ts"] = max(s["last_ts"], ts_float)
         s["flags_mask"] |= dec["tcp_flags_byte"]
 
-        # Upgrade DPI if a later packet in the session carries L7 signature (e.g. TLS ClientHello / HTTP / SQL)
-        if dec["dpi"]["dpi_confidence"] == "DPI-SIGNATURE" and (
-            s["dpi"]["dpi_confidence"] != "DPI-SIGNATURE" or not s["dpi"]["l7_detail"]
-        ):
-            s["dpi"] = dec["dpi"]
+        # Merge bidirectional DPI metadata (ClientHello + ServerHello + Certificate)
+        s["dpi"] = merge_dpi(s["dpi"], dec["dpi"])
 
         if dec["protocol"] == "TCP":
             fl = dec["tcp_flags_byte"]

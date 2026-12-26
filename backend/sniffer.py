@@ -22,7 +22,7 @@ import threading
 import time
 from typing import Dict, List, Optional
 
-from dpi import decode_raw_packet
+from dpi import decode_raw_packet, merge_dpi
 
 SOL_PACKET = 263
 PACKET_ADD_MEMBERSHIP = 1
@@ -184,10 +184,7 @@ class _NicWorker:
             s["last_ts"] = ts_float
             s["flags_mask"] |= dec["tcp_flags_byte"]
 
-            if dec["dpi"]["dpi_confidence"] == "DPI-SIGNATURE" and (
-                s["dpi"]["dpi_confidence"] != "DPI-SIGNATURE" or not s["dpi"]["l7_detail"]
-            ):
-                s["dpi"] = dec["dpi"]
+            s["dpi"] = merge_dpi(s["dpi"], dec["dpi"])
 
             if dec["protocol"] == "TCP":
                 fl = dec["tcp_flags_byte"]

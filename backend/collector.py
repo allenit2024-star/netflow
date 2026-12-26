@@ -199,13 +199,18 @@ class TrafficEngine:
             sni_host = dpi.get("sni_host", "")
             dns_query = dpi.get("dns_query", "")
             ja3_hash = dpi.get("ja3_hash", "")
+            ja3s_hash = dpi.get("ja3s_hash", "")
+            tls_alpn = dpi.get("tls_alpn", "")
+            tls_cert_cn = dpi.get("tls_cert_cn", "")
+            tls_cert_issuer = dpi.get("tls_cert_issuer", "")
+            tls_cert_flags = dpi.get("tls_cert_flags", "")
             http_host = dpi.get("http_host", "")
             http_uri = dpi.get("http_uri", "")
             l7_detail = dpi.get("l7_detail", "")
             dpi_conf = dpi.get("dpi_confidence", "PORT")
         else:
             app_name, app_cat = classify_by_port(proto, src_port, dst_port)
-            sni_host = dns_query = ja3_hash = http_host = http_uri = l7_detail = ""
+            sni_host = dns_query = ja3_hash = ja3s_hash = tls_alpn = tls_cert_cn = tls_cert_issuer = tls_cert_flags = http_host = http_uri = l7_detail = ""
             dpi_conf = "PORT"
 
         direction, sz, dz = self._resolve_direction(src_ip, dst_ip)
@@ -214,7 +219,8 @@ class TrafficEngine:
             ts, dev_id, src_ip, dst_ip, src_port, dst_port, proto, app_name, app_cat,
             max(1, octets), max(1, pkts), max(0, dur_ms), flags, tos, in_if, out_if,
             sz, dz, "-", "-", asn_str, direction,
-            sni_host, dns_query, ja3_hash, http_host, http_uri, l7_detail, dpi_conf,
+            sni_host, dns_query, ja3_hash, ja3s_hash, tls_alpn, tls_cert_cn, tls_cert_issuer, tls_cert_flags,
+            http_host, http_uri, l7_detail, dpi_conf,
             round(rtt_ms, 2), retrans, zero_win, round(ttfb_ms, 2), qos_label(tos), source_type,
         )
 
@@ -243,9 +249,10 @@ class TrafficEngine:
                     app_name, app_category, bytes, packets, duration_ms, tcp_flags,
                     tos_dscp, in_if, out_if, src_zone, dst_zone, src_country,
                     dst_country, dst_asn, direction, sni_host, dns_query, ja3_hash,
+                    ja3s_hash, tls_alpn, tls_cert_cn, tls_cert_issuer, tls_cert_flags,
                     http_host, http_uri, l7_detail, dpi_confidence,
                     rtt_ms, retrans_packets, zero_window, app_latency_ms, qos_class, source_type
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 rows,
             )
@@ -417,9 +424,10 @@ class TrafficEngine:
         for f in batch:
             dev_id, src_ip, dst_ip, dst_port, proto = f[1], f[2], f[3], f[5], f[6]
             b, pkts, dur_ms, flags, direction = f[9], f[10], f[11], f[12], f[21]
-            sni_host, dns_query, ja3_hash, http_host = f[22], f[23], f[24], f[25]
+            sni_host, dns_query, ja3_hash, ja3s_hash, tls_cert_cn = f[22], f[23], f[24], f[25], f[27]
+            http_host = f[30]
 
-            for cand in (src_ip, dst_ip, sni_host, dns_query, ja3_hash, http_host):
+            for cand in (src_ip, dst_ip, sni_host, dns_query, ja3_hash, ja3s_hash, tls_cert_cn, http_host):
                 if cand and cand.lower() in ioc_map:
                     ioc = ioc_map[cand.lower()]
                     ioc_hits[ioc["id"]] = ioc_hits.get(ioc["id"], 0) + 1

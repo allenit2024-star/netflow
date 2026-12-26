@@ -136,6 +136,11 @@ def init_db():
                 sni_host TEXT NOT NULL DEFAULT '',
                 dns_query TEXT NOT NULL DEFAULT '',
                 ja3_hash TEXT NOT NULL DEFAULT '',
+                ja3s_hash TEXT NOT NULL DEFAULT '',
+                tls_alpn TEXT NOT NULL DEFAULT '',
+                tls_cert_cn TEXT NOT NULL DEFAULT '',
+                tls_cert_issuer TEXT NOT NULL DEFAULT '',
+                tls_cert_flags TEXT NOT NULL DEFAULT '',
                 http_host TEXT NOT NULL DEFAULT '',
                 http_uri TEXT NOT NULL DEFAULT '',
                 l7_detail TEXT NOT NULL DEFAULT '',
@@ -345,6 +350,11 @@ def init_db():
         _ensure_column(conn, "flows", "http_uri", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "flows", "l7_detail", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(conn, "flows", "dpi_confidence", "TEXT NOT NULL DEFAULT 'PORT'")
+        _ensure_column(conn, "flows", "ja3s_hash", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "flows", "tls_alpn", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "flows", "tls_cert_cn", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "flows", "tls_cert_issuer", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "flows", "tls_cert_flags", "TEXT NOT NULL DEFAULT ''")
 
         now = int(time.time())
 

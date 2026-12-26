@@ -1,6 +1,6 @@
 # Allenit流量分析系统 (React 18 + SQLite3)
 
-[![Version](https://img.shields.io/badge/release-v1.2-06b6d4.svg)](https://github.com/allenit2024-star/netflow/releases)
+[![Version](https://img.shields.io/badge/release-v1.3-06b6d4.svg)](https://github.com/allenit2024-star/netflow/releases)
 [![Arch](https://img.shields.io/badge/arch-x86__64%20%7C%20ARM64%20%7C%20LoongArch-10b981.svg)](#三系统要求与国产化兼容矩阵)
 [![Zero Dependency](https://img.shields.io/badge/backend-Python3%20Stdlib%20%2B%20SQLite3-3b82f6.svg)](#二技术架构)
 [![License](https://img.shields.io/badge/license-MIT-a855f7.svg)](LICENSE)
@@ -22,7 +22,7 @@
 - **sFlow v5 (RFC 3176)**（默认 `UDP:6343`）：
   - 原生解码 802.1Q/802.1ad VLAN、IPv4/IPv6、TCP/UDP 原始采样报文头，并直接联动 L7 DPI 引擎识别应用。
 - **真实 L7 DPI 载荷特征识别引擎**（非端口依赖，跑在非标端口同样精准识别）：
-  - **TLS / HTTPS**：解析真实 ClientHello，提取 **SNI 域名**、TLS 版本并计算真实 **MD5 JA3 指纹**。
+  - **TLS / HTTPS**：解析真实 ClientHello、ServerHello 与 X.509 证书，提取 **SNI 域名、ALPN（h2/http1.1）、MD5 JA3 客户端指纹、JA3S 服务端指纹、X.509 证书 CN/颁发者与自签名证书风险标记**。
   - **HTTP/1.x**：提取请求方法、`Host`、URI、响应状态行。
   - **DNS (RFC 1035)**：线格式解析查询域名、记录类型（A/AAAA/CNAME/TXT/MX/SRV）与事务 ID。
   - **数据库与基础协议**：MySQL（Greeting / `COM_QUERY` 真实 SQL）、PostgreSQL（Simple Query）、Redis（RESP 指令）、SSH Banner、SMB1/2/3（`\xfeSMB`）、RDP（TPKT/X.224）、QUIC/HTTP3、SMTP、FTP、SIP/VoIP、SNMP、BGP。

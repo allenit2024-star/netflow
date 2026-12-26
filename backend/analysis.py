@@ -293,7 +293,13 @@ def reconstruct_session(flow_id: int) -> dict:
     if f.get("sni_host"):
         l7_lines.append({"dir": "C->S", "type": "TLS-SNI", "content": f"Server Name Indication (SNI): {f['sni_host']}"})
     if f.get("ja3_hash"):
-        l7_lines.append({"dir": "C->S", "type": "TLS-JA3", "content": f"JA3 Fingerprint (MD5): {f['ja3_hash']}"})
+        l7_lines.append({"dir": "C->S", "type": "TLS-JA3", "content": f"JA3 Client Fingerprint (MD5): {f['ja3_hash']}"})
+    if f.get("ja3s_hash"):
+        l7_lines.append({"dir": "S->C", "type": "TLS-JA3S", "content": f"JA3S Server Fingerprint (MD5): {f['ja3s_hash']}"})
+    if f.get("tls_alpn"):
+        l7_lines.append({"dir": "C->S", "type": "TLS-ALPN", "content": f"Negotiated Application Protocol (ALPN): {f['tls_alpn']}"})
+    if f.get("tls_cert_cn") or f.get("tls_cert_issuer"):
+        l7_lines.append({"dir": "S->C", "type": "X.509", "content": f"Certificate Subject CN: {f.get('tls_cert_cn') or '-'} | Issuer: {f.get('tls_cert_issuer') or '-'} | Flags: {f.get('tls_cert_flags') or '-'}"})
     if f.get("http_host") or f.get("http_uri"):
         l7_lines.append({"dir": "C->S", "type": "HTTP", "content": f"Host: {f.get('http_host') or '-'} | URI: {f.get('http_uri') or '-'}"})
     if f.get("dns_query"):
@@ -487,8 +493,8 @@ SQL_TEMPLATES = [
     },
     {
         "id": "ja3_hunt",
-        "name": "TLS JA3 指纹与 SNI 聚合狩猎",
-        "sql": "SELECT ja3_hash, sni_host, COUNT(*) AS flows, COUNT(DISTINCT src_ip) AS clients, ROUND(SUM(bytes)/1024.0, 1) AS total_kb FROM flows WHERE ja3_hash != '' GROUP BY ja3_hash, sni_host ORDER BY flows DESC LIMIT 20",
+        "name": "TLS JA3/JA3S 指纹与 X.509 证书狩猎",
+        "sql": "SELECT sni_host, tls_alpn, tls_cert_cn, tls_cert_issuer, tls_cert_flags, ja3_hash, ja3s_hash, COUNT(*) AS flows, COUNT(DISTINCT src_ip) AS clients FROM flows WHERE ja3_hash != '' OR tls_cert_cn != '' GROUP BY sni_host, tls_cert_cn, ja3_hash, ja3s_hash ORDER BY flows DESC LIMIT 20",
     },
 ]
 
