@@ -1,6 +1,6 @@
 # Allenit流量分析系统 (React 18 + SQLite3)
 
-[![Version](https://img.shields.io/badge/release-v1.1-06b6d4.svg)](https://github.com/allenit2024-star/netflow/releases)
+[![Version](https://img.shields.io/badge/release-v1.2-06b6d4.svg)](https://github.com/allenit2024-star/netflow/releases)
 [![Arch](https://img.shields.io/badge/arch-x86__64%20%7C%20ARM64%20%7C%20LoongArch-10b981.svg)](#三系统要求与国产化兼容矩阵)
 [![Zero Dependency](https://img.shields.io/badge/backend-Python3%20Stdlib%20%2B%20SQLite3-3b82f6.svg)](#二技术架构)
 [![License](https://img.shields.io/badge/license-MIT-a855f7.svg)](LICENSE)
@@ -14,6 +14,8 @@
 ## 一、核心功能全景
 
 ### 1. 多协议生产级采集与真实 L7 DPI 识别
+- **本机网卡 / 交换机 SPAN 镜像口实时抓包（Linux `AF_PACKET` 零依赖）**：
+  - 在 Web「探针与 SQLite 存储」页自动列出服务器全部网卡（如 `eth0`、`ens192`），支持一键开启/停止实时抓包与混杂模式，每 5 秒聚合双向会话并直接执行 L7 DPI 识别与真实 TCP RTT/重传计算，无需额外部署 `softflowd` 或 `tcpdump`。
 - **NetFlow v5 / NetFlow v9 (RFC 3954) / IPFIX v10 (RFC 7011)**（默认 `UDP:2055`）：
   - 动态缓存与解码多 Exporter 模板，支持 IPv4 / IPv6、自动发现采集设备与接口索引。
   - 原生解析 **Cisco NBAR2 / IPFIX L7 应用字段（IE 95 / IE 96）**。
@@ -253,6 +255,7 @@ curl -X POST "http://10.0.0.100:8080/api/ingest/pcap" \
 | `NETFLOW_UDP_PORT` | `2055` | NetFlow v5 / v9 / IPFIX UDP 采集端口 |
 | `NETFLOW_SFLOW_PORT` | `6343` | sFlow v5 (含 L7 DPI) UDP 采集端口 |
 | `NETFLOW_DB_PATH` | `data/netflow.db` | SQLite3 数据库文件路径（一键安装默认为 `/var/lib/allenit-netflow/netflow.db`） |
+| `NETFLOW_CAPTURE_IFACES` | 空 | 启动时自动开启实时抓包的 Linux 网卡名（逗号分隔，如 `eth0,ens192`） |
 | `NETFLOW_CORS_ORIGIN` | 空（关闭） | 如需跨域访问，指定允许的 Origin（不建议使用 `*`） |
 
 ---

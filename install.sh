@@ -11,7 +11,7 @@ set -o pipefail
 
 APP_NAME="allenit-netflow"
 DISPLAY_NAME="Allenit流量分析系统"
-VERSION="v1.1"
+VERSION="v1.2"
 GITHUB_REPO="allenit2024-star/netflow"
 RELEASE_TAR="allenit-netflow-${VERSION}.tar.gz"
 RELEASE_URL="https://github.com/${GITHUB_REPO}/releases/download/${VERSION}/${RELEASE_TAR}"
@@ -354,6 +354,7 @@ NETFLOW_PORT=${http_p}
 NETFLOW_UDP_PORT=${nf_p}
 NETFLOW_SFLOW_PORT=${sf_p}
 NETFLOW_DB_PATH=${DATA_DIR}/netflow.db
+NETFLOW_CAPTURE_IFACES=
 NETFLOW_CORS_ORIGIN=
 EOF
     chmod 600 "${ENV_FILE}"

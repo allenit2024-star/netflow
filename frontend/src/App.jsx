@@ -274,6 +274,13 @@ function App() {
         <div className="sidebar-footer">
           <div className="status-row">
             <span>
+              <span className={`dot ${collector?.sniffer_active?.length > 0 ? "green" : "amber"}`} />
+              本机网卡抓包
+            </span>
+            <span className="mono">{collector?.sniffer_active?.length > 0 ? collector.sniffer_active.join(",") : "未开启"}</span>
+          </div>
+          <div className="status-row">
+            <span>
               <span className={`dot ${collector?.udp_running ? "green" : "amber"}`} />
               NF v5/v9/IPFIX :{collector?.udp_port || 2055}
             </span>
@@ -500,9 +507,10 @@ function OverviewPage({ range, autoRefresh, onDrill, onGoAlerts }) {
           <div className="card-title" style={{ marginBottom: 6 }}>📡 生产采集引擎已就绪，等待真实流量接入</div>
           <div className="card-subtitle" style={{ color: "#cbd5e1", lineHeight: 1.7 }}>
             当前系统未包含任何模拟/演示数据。请通过以下任一生产方式接入真实流量：
+            <br />• <b>本机网卡 / 交换机镜像口实时抓包（推荐）</b>：前往左侧「探针与 SQLite 存储」，勾选服务器网卡（如 <code className="mono">eth0/ens192</code>）一键开启实时抓包与 L7 DPI 解析
             <br />• 路由器 / 防火墙 / 核心交换机配置导出 <b>NetFlow v5 / v9 / IPFIX (含 NBAR2)</b> 至本机 <code className="mono">UDP:2055</code>
             <br />• 交换机 / 服务器配置导出 <b>sFlow v5</b> 至本机 <code className="mono">UDP:6343</code>（自动对采样载荷执行 L7 DPI 深度识别）
-            <br />• 前往左侧「探针与 SQLite 存储」直接上传真实 <b>Wireshark / tcpdump .pcap 抓包文件</b> 进行 L2–L7 深度解析，或前往「资产与云流日志」接入云厂商流日志。
+            <br />• 上传真实 <b>Wireshark / tcpdump .pcap 抓包文件</b>，或前往「资产与云流日志」接入云厂商流日志。
           </div>
         </div>
       )}
@@ -563,6 +571,60 @@ function OverviewPage({ range, autoRefresh, onDrill, onGoAlerts }) {
               </span>
             ))}
           </div>
+        </div>
+      </div>
+
+      {/* Traffic Source & Exporter Breakdown */}
+      <div className="card" style={{ marginTop: 16 }}>
+        <div className="card-header">
+          <div>
+            <div className="card-title">📡 流量来源与采集探针分布 (Traffic Sources & Exporters)</div>
+            <div className="card-subtitle">直观展示当前窗口流量分别来自哪张本机网卡 / 哪台路由器探针及哪种采集协议，点击可下钻查看明细</div>
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {(data.source_types || []).map((st) => (
+              <span
+                key={st.source_type}
+                className="badge badge-cyan"
+                style={{ cursor: "pointer" }}
+                onClick={() => onDrill({ source_type: st.source_type })}
+              >
+                {st.source_type}: {st.pct}% ({formatBytes(st.bytes)})
+              </span>
+            ))}
+            {(!data.source_types || data.source_types.length === 0) && (
+              <span className="badge badge-slate">暂无采集数据</span>
+            )}
+          </div>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr><th>采集探针 / 网卡</th><th>探针 IP</th><th>采集协议 / 来源</th><th>会话流数</th><th>流量体积与占比</th><th>最近上报</th></tr>
+            </thead>
+            <tbody>
+              {(data.traffic_sources || []).map((s, idx) => (
+                <tr key={idx} className="clickable" onClick={() => onDrill({ source_type: s.source_type })}>
+                  <td style={{ fontWeight: 600 }}>{s.device_name}</td>
+                  <td className="mono" style={{ color: "#38bdf8" }}>{s.device_ip}</td>
+                  <td><span className="badge badge-purple">{s.source_type}</span></td>
+                  <td className="mono">{formatNum(s.flows)}</td>
+                  <td>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <div className="bar-track" style={{ width: 90 }}>
+                        <div className="bar-fill" style={{ width: `${Math.min(100, s.pct)}%` }} />
+                      </div>
+                      <span className="mono">{s.pct}% ({formatBytes(s.bytes)})</span>
+                    </div>
+                  </td>
+                  <td className="mono" style={{ color: "#94a3b8" }}>{formatTime(s.last_ts)}</td>
+                </tr>
+              ))}
+              {(!data.traffic_sources || data.traffic_sources.length === 0) && (
+                <tr><td colSpan={6} style={{ textAlign: "center", color: "#64748b", padding: 16 }}>当前时间窗口内尚无采集流量，请开启本机网卡实时抓包或接入 NetFlow / sFlow / PCAP</td></tr>
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 
@@ -792,7 +854,7 @@ function TopTalkersPage({ range, autoRefresh, onDrill }) {
 
 /* ================= 3. FLOW EXPLORER + PCAP PAGE ================= */
 function FlowExplorerPage({ range, preset, showToast }) {
-  const [filters, setFilters] = useState({ ip: "", src_ip: "", dst_ip: "", port: "", sni: "", protocol: "ALL", app: "ALL", direction: "ALL", sort: "ts" });
+  const [filters, setFilters] = useState({ ip: "", src_ip: "", dst_ip: "", port: "", sni: "", source_type: "", protocol: "ALL", app: "ALL", direction: "ALL", sort: "ts" });
   const [page, setPage] = useState(1);
   const [data, setData] = useState({ total: 0, items: [], available_apps: [] });
   const [selectedFlow, setSelectedFlow] = useState(null);
@@ -801,8 +863,8 @@ function FlowExplorerPage({ range, preset, showToast }) {
     if (preset) {
       setFilters({
         ip: preset.ip || "", src_ip: preset.src_ip || "", dst_ip: preset.dst_ip || "",
-        port: preset.port || "", sni: preset.sni || "", protocol: preset.protocol || "ALL",
-        app: preset.app || "ALL", direction: preset.direction || "ALL", sort: "ts",
+        port: preset.port || "", sni: preset.sni || "", source_type: preset.source_type || "",
+        protocol: preset.protocol || "ALL", app: preset.app || "ALL", direction: preset.direction || "ALL", sort: "ts",
       });
       setPage(1);
     }
@@ -810,7 +872,7 @@ function FlowExplorerPage({ range, preset, showToast }) {
 
   const buildQuery = useCallback((pg) => {
     const p = new URLSearchParams({ range, page: String(pg), page_size: "25", sort: filters.sort });
-    ["ip", "src_ip", "dst_ip", "port", "sni"].forEach((k) => { if (filters[k]) p.set(k, filters[k]); });
+    ["ip", "src_ip", "dst_ip", "port", "sni", "source_type"].forEach((k) => { if (filters[k]) p.set(k, filters[k]); });
     ["protocol", "app", "direction"].forEach((k) => { if (filters[k] !== "ALL") p.set(k, filters[k]); });
     return p.toString();
   }, [range, filters]);
@@ -858,7 +920,7 @@ function FlowExplorerPage({ range, preset, showToast }) {
         <select className="select" value={filters.sort} onChange={(e) => { setFilters({ ...filters, sort: e.target.value }); setPage(1); }}>
           <option value="ts">按时间倒序</option><option value="bytes">按流量大小</option><option value="rtt">按 RTT 时延</option><option value="packets">按包数量</option>
         </select>
-        <button className="btn btn-sm" onClick={() => { setFilters({ ip: "", src_ip: "", dst_ip: "", port: "", sni: "", protocol: "ALL", app: "ALL", direction: "ALL", sort: "ts" }); setPage(1); }}>重置</button>
+        <button className="btn btn-sm" onClick={() => { setFilters({ ip: "", src_ip: "", dst_ip: "", port: "", sni: "", source_type: "", protocol: "ALL", app: "ALL", direction: "ALL", sort: "ts" }); setPage(1); }}>重置</button>
       </div>
 
       <div className="table-wrap">
@@ -1153,14 +1215,40 @@ function AlertsPage({ autoRefresh, showToast, onRefreshGlobal, onDrill }) {
 /* ================= 6. DEVICES & MULTI-PROTOCOL COLLECTOR PAGE ================= */
 function DevicesPage({ collector, showToast, onRefreshGlobal }) {
   const [devices, setDevices] = useState([]);
+  const [snifferInfo, setSnifferInfo] = useState(null);
+  const [promisc, setPromisc] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState({ name: "", ip: "", vendor: "Cisco", model: "Nexus 93180YC", protocol: "NetFlow v9", location: "华东核心机房" });
 
   const load = useCallback(async () => {
-    try { const res = await apiFetch("/api/devices"); setDevices(res.devices || []); } catch (_) {}
+    try {
+      const [dRes, sRes] = await Promise.all([apiFetch("/api/devices"), apiFetch("/api/sniffer/interfaces")]);
+      setDevices(dRes.devices || []);
+      setSnifferInfo(sRes);
+    } catch (_) {}
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 5000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  const toggleNicCapture = async (iface) => {
+    try {
+      if (iface.capturing) {
+        await apiFetch("/api/sniffer/stop", { method: "POST", body: JSON.stringify({ ifname: iface.name }) });
+        showToast(`已停止网卡 ${iface.name} 实时抓包`);
+      } else {
+        await apiFetch("/api/sniffer/start", { method: "POST", body: JSON.stringify({ ifname: iface.name, promisc }) });
+        showToast(`已开启网卡 ${iface.name} 实时抓包与 L7 DPI 解析`);
+      }
+      load();
+      onRefreshGlobal();
+    } catch (err) {
+      showToast("操作失败: " + err.message);
+    }
+  };
 
   const addDevice = async (e) => {
     e.preventDefault();
@@ -1211,6 +1299,65 @@ function DevicesPage({ collector, showToast, onRefreshGlobal }) {
 
   return (
     <>
+      {/* Live Local NIC / SPAN Mirror Sniffer Card */}
+      <div className="card" style={{ borderColor: "rgba(16,185,129,0.4)" }}>
+        <div className="card-header">
+          <div>
+            <div className="card-title">🧲 本机网卡 / 交换机镜像口实时抓包采集 (Linux AF_PACKET 零依赖)</div>
+            <div className="card-subtitle">
+              直接抓取本机或交换机 SPAN 镜像口真实流量并执行 L7 DPI（HTTPS SNI/JA3、HTTP、DNS、SQL、SSH 等），每 5 秒聚合入库 SQLite3
+            </div>
+          </div>
+          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "#cbd5e1", cursor: "pointer" }}>
+            <input type="checkbox" checked={promisc} onChange={(e) => setPromisc(e.target.checked)} />
+            <span>开启混杂模式 (SPAN 镜像口必选)</span>
+          </label>
+        </div>
+
+        {snifferInfo && !snifferInfo.af_packet_supported && (
+          <div style={{ marginBottom: 10, padding: "8px 12px", borderRadius: 6, background: "rgba(245,158,11,0.12)", border: "1px solid rgba(245,158,11,0.35)", color: "#fcd34d", fontSize: 12 }}>
+            当前运行环境为 <b>{snifferInfo.platform}</b>（非 Linux）。本机网卡 AF_PACKET 实时抓包将在部署至 Linux 服务器（Ubuntu / CentOS / 麒麟 / 欧拉 / UOS 等）后直接可用。
+          </div>
+        )}
+
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr><th>网卡名称</th><th>IPv4 地址</th><th>MAC 地址</th><th>链路状态</th><th>已捕获包数</th><th>已入库会话</th><th>采集状态</th><th>操作</th></tr>
+            </thead>
+            <tbody>
+              {(snifferInfo?.interfaces || []).map((ifc) => (
+                <tr key={ifc.name}>
+                  <td className="mono" style={{ fontWeight: 600, color: "#38bdf8" }}>{ifc.name}</td>
+                  <td className="mono">{ifc.ip}</td>
+                  <td className="mono" style={{ color: "#94a3b8" }}>{ifc.mac}</td>
+                  <td><span className={`badge ${ifc.state === "up" ? "badge-emerald" : "badge-slate"}`}>{ifc.state}</span></td>
+                  <td className="mono">{formatNum(ifc.packets_captured)}</td>
+                  <td className="mono">{formatNum(ifc.flows_flushed)}</td>
+                  <td>
+                    <span className={`badge ${ifc.capturing ? "badge-emerald" : "badge-slate"}`}>
+                      {ifc.capturing ? "● 抓包中" : "未开启"}
+                    </span>
+                  </td>
+                  <td>
+                    <button
+                      className={`btn btn-sm ${ifc.capturing ? "btn-danger" : "btn-primary"}`}
+                      disabled={!snifferInfo?.af_packet_supported}
+                      onClick={() => toggleNicCapture(ifc)}
+                    >
+                      {ifc.capturing ? "停止抓包" : "开启抓包"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {(!snifferInfo?.interfaces || snifferInfo.interfaces.length === 0) && (
+                <tr><td colSpan={8} style={{ textAlign: "center", color: "#64748b", padding: 14 }}>未检测到可用物理/虚拟网卡</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       <div className="card" style={{ borderColor: "rgba(6,182,212,0.4)" }}>
         <div className="card-header">
           <div>

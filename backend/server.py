@@ -36,6 +36,7 @@ from analysis import (
     reconstruct_session,
 )
 from collector import TrafficEngine
+from sniffer import LiveSnifferManager
 from updater import SystemUpdater
 from db import (
     create_session,
@@ -85,6 +86,7 @@ BUCKET_SECONDS = {
 }
 
 engine = TrafficEngine(udp_port=UDP_PORT, sflow_port=SFLOW_PORT)
+sniffer = LiveSnifferManager(engine)
 updater = SystemUpdater()
 
 
@@ -142,6 +144,11 @@ def build_flow_where(qs: dict):
     if sni:
         clauses.append("(f.sni_host LIKE ? OR f.dns_query LIKE ?)")
         params.extend([f"%{sni}%", f"%{sni}%"])
+
+    source_type = qs.get("source_type", [""])[0].strip()
+    if source_type and source_type != "ALL":
+        clauses.append("f.source_type LIKE ?")
+        params.append(f"%{source_type}%")
 
     return " AND ".join(clauses), params
 
@@ -362,6 +369,8 @@ class NetFlowHandler(BaseHTTPRequestHandler):
                     self._handle_api_tokens()
             elif path == "/api/system/update-status":
                 self._send_json(updater.get_status())
+            elif path == "/api/sniffer/interfaces":
+                self._send_json(sniffer.get_status())
             elif path == "/api/reports/summary":
                 self._handle_report_summary(qs)
             elif path == "/api/reports/export-html":
@@ -434,6 +443,21 @@ class NetFlowHandler(BaseHTTPRequestHandler):
                 if user:
                     res = updater.apply_update(operator_name=user["username"], operator_role=user["role"], trigger_restart=True)
                     self._send_json(res, 200 if res.get("ok") else 400)
+            elif path == "/api/sniffer/start":
+                user = self._require_role(("admin",), module_key="assets_devices", perm="can_execute")
+                if user:
+                    ifname = body.get("ifname", "").strip()
+                    promisc = bool(body.get("promisc", True))
+                    res = sniffer.start_interface(ifname, promisc=promisc)
+                    log_audit(user["username"], user["role"], "SNIFFER_START", ifname, f"promisc={promisc}")
+                    self._send_json(res)
+            elif path == "/api/sniffer/stop":
+                user = self._require_role(("admin",), module_key="assets_devices", perm="can_execute")
+                if user:
+                    ifname = body.get("ifname", "").strip()
+                    res = sniffer.stop_interface(ifname)
+                    log_audit(user["username"], user["role"], "SNIFFER_STOP", ifname)
+                    self._send_json(res)
             elif m_prov_test:
                 user = self._require_role(("admin",))
                 if user:
@@ -945,6 +969,46 @@ class NetFlowHandler(BaseHTTPRequestHandler):
             ).fetchall()
         ]
 
+        # Traffic Source & Exporter Breakdown (clearly shows where traffic comes from!)
+        total_b = summary["total_bytes"] or 1
+        traffic_sources = [
+            {
+                **dict(r),
+                "pct": round((r["bytes"] / float(total_b)) * 100.0, 2),
+            }
+            for r in conn.execute(
+                """
+                SELECT COALESCE(d.name, 'Unknown') AS device_name,
+                       COALESCE(d.ip, '-') AS device_ip,
+                       f.source_type,
+                       SUM(f.bytes) AS bytes,
+                       SUM(f.packets) AS packets,
+                       COUNT(*) AS flows,
+                       MAX(f.ts) AS last_ts
+                FROM flows f
+                LEFT JOIN devices d ON d.id = f.device_id
+                WHERE f.ts >= ?
+                GROUP BY f.device_id, f.source_type
+                ORDER BY bytes DESC LIMIT 12
+                """,
+                (since,),
+            ).fetchall()
+        ]
+        source_types = [
+            {
+                **dict(r),
+                "pct": round((r["bytes"] / float(total_b)) * 100.0, 2),
+            }
+            for r in conn.execute(
+                """
+                SELECT source_type, SUM(bytes) AS bytes, SUM(packets) AS packets, COUNT(*) AS flows
+                FROM flows WHERE ts >= ?
+                GROUP BY source_type ORDER BY bytes DESC
+                """,
+                (since,),
+            ).fetchall()
+        ]
+
         self._send_json({
             "range": rng,
             "baseline": {"mean_bps": round(mean_bps, 2), "upper_bps": upper_bps},
@@ -971,6 +1035,9 @@ class NetFlowHandler(BaseHTTPRequestHandler):
             "protocols": protocols,
             "top_sources": top_sources,
             "top_conversations": top_conversations,
+            "traffic_sources": traffic_sources,
+            "source_types": source_types,
+            "sniffer_active": sniffer.get_status()["active_interfaces"],
         })
 
     def _handle_top_talkers(self, qs: dict):
@@ -1414,6 +1481,7 @@ class NetFlowHandler(BaseHTTPRequestHandler):
             "udp_port": engine.udp_port,
             "sflow_running": engine.sflow_running,
             "sflow_port": engine.sflow_port,
+            "sniffer_active": sniffer.get_status()["active_interfaces"],
             "stats": engine.stats,
             "templates_cached": len(engine._templates),
             "db": get_db_stats(),
@@ -1448,12 +1516,14 @@ class NetFlowHandler(BaseHTTPRequestHandler):
 def main():
     init_db()
     engine.start()
+    sniffer.start_auto_from_env()
     updater.start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), NetFlowHandler)
     print(f"[Allenit流量分析系统] HTTP running at http://localhost:{PORT}")
     print(f"[Allenit流量分析系统] NetFlow v5/v9/IPFIX UDP:{UDP_PORT} | sFlow v5 UDP:{SFLOW_PORT}")
 
     def _shutdown(signum, frame):
+        sniffer.stop_all()
         engine.stop()
         updater.stop()
         threading.Thread(target=server.shutdown, daemon=True).start()
@@ -1463,6 +1533,7 @@ def main():
     try:
         server.serve_forever()
     finally:
+        sniffer.stop_all()
         engine.stop()
         updater.stop()
         server.server_close()
